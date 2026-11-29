@@ -313,7 +313,19 @@ def build_malecns(
     W = sparse.csc_matrix((vals, (rows, cols)), shape=(n, n), dtype=np.float32)
     log(f"weights: scanned {total:,} rows, kept {W.nnz:,} connections (>= {min_synapses} synapses)")
 
-    sides = ann[side_col].astype(str).str.upper().str[:1].replace({"N": "", "U": ""}).to_numpy() if side_col else np.array([""] * n)
+    if side_col:
+        side_vals = ann[side_col]
+        # MaleCNS v1.0 fills rootSide only for some cell classes (e.g. R1-R6)
+        # and somaSide for most others (T4, LPLC2, DNp01, ...); fall back so
+        # both conventions resolve. Without this fallback every side=L/R group
+        # except R1-R6 matches zero neurons.
+        alt = "somaSide" if side_col.lower() == "rootside" else "rootSide"
+        alt_col = _pick(ann.columns, alt)
+        if alt_col and alt_col != side_col:
+            side_vals = side_vals.fillna(ann[alt_col])
+        sides = side_vals.astype(str).str.upper().str[:1].replace({"N": "", "U": ""}).to_numpy()
+    else:
+        sides = np.array([""] * n)
     return Connectome(
         name="malecns-v1.0",
         weights=W,

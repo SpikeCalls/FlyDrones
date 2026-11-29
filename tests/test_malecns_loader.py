@@ -46,3 +46,33 @@ def test_build_malecns(tmp_path):
     assert "T4a_L" in b.empty
     path = c.save(tmp_path / "brain.npz")
     assert path.exists()
+
+
+def test_build_malecns_side_fallback(tmp_path):
+    """MaleCNS fills rootSide for R1-R6 and somaSide for most other cell types."""
+    ids = np.array([101, 102, 103, 104, 105, 106], dtype=np.int64)
+    ann = pa.table({
+        "bodyId": ids,
+        "type": ["R1-R6", "T4a", "LPLC2", "DNp01", "DNg02_a", "glia-x"],
+        "rootSide": ["L", None, None, None, None, "L"],
+        "somaSide": [None, "L", "R", "L", "R", None],
+        "superclass": ["visual", "visual", "visual", "descending", "descending", ""],
+        "status": ["Traced"] * 5 + ["Glia"],
+    })
+    nt = pa.table({"body": ids, "consensus_nt": ["acetylcholine"] * 6})
+    w = pa.table({
+        "body_pre": np.array([101, 102, 103], dtype=np.int64),
+        "body_post": np.array([104, 104, 105], dtype=np.int64),
+        "weight": np.array([12, 7, 9], dtype=np.int32),
+    })
+    feather.write_feather(ann, tmp_path / MALECNS_FILES["annotations"])
+    feather.write_feather(nt, tmp_path / MALECNS_FILES["neurotransmitters"])
+    feather.write_feather(w, tmp_path / MALECNS_FILES["weights"])
+
+    c = build_malecns(tmp_path, min_synapses=3, verbose=False)
+    assert c.select("^R1-R6$", "L").size == 1   # rootSide takes priority when set
+    assert c.select("^T4a$", "L").size == 1     # unset rootSide falls back to somaSide
+    assert c.select("^LPLC2$", "R").size == 1
+    assert c.select("^DNp01$", "L").size == 1
+    assert c.select("^DNg02", "R").size == 1    # subtype prefix still resolves
+    assert c.select("^T4a$", "R").size == 0     # wrong side must not match
